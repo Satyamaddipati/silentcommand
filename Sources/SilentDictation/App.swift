@@ -39,5 +39,40 @@ private struct SilentDictationApp: App {
             WorkspaceView(session: session)
         }
         .defaultSize(width: 1060, height: 620)
+
+        MenuBarExtra {
+            MenuContent(session: session)
+        } label: {
+            Image(systemName: session.isListening ? "waveform.circle.fill" : "waveform.circle")
+        }
+        .menuBarExtraStyle(.menu)
+    }
+}
+
+@MainActor
+private struct MenuContent: View {
+    @ObservedObject var session: Session
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(session.isListening ? "Stop listening" : "Start listening  ⌃⌥Space") { session.toggleListening() }
+            .disabled(!session.isListening && (!session.canListen || session.recordingAt != nil))
+        if let last = session.latestDetection {
+            Text("\(last.title) · \(last.detail)")
+        } else if !session.canListen {
+            Text("Train a model to listen")
+        }
+        Text(session.motion.title)
+        Divider()
+        Picker("Output", selection: $session.outputMode) {
+            ForEach(ListenOutput.allCases) { Text($0.title).tag($0) }
+        }
+        Divider()
+        Button("Open window") {
+            openWindow(id: "workspace")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Quit Silent Dictation") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
     }
 }

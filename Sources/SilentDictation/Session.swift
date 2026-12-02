@@ -1,10 +1,12 @@
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import Foundation
 
 enum Section: String, CaseIterable, Identifiable {
     case collect = "Collect"
     case practice = "Try it"
+    case listen = "Listen"
     case evaluate = "Evaluate"
     var id: Self { self }
 }
@@ -79,6 +81,11 @@ final class Session: ObservableObject {
     @Published private(set) var selectedPair: PairSlot?
     @Published private(set) var pairKind: TakeKind = .spoken
     @Published private(set) var selectedControl: Int?
+    @Published private(set) var isListening = false
+    @Published private(set) var detections: [Detection] = []
+    @Published var outputMode: ListenOutput {
+        didSet { UserDefaults.standard.set(outputMode.rawValue, forKey: "listenOutput") }
+    }
     @Published var section: Section = .collect
 
     let store: DatasetStore
@@ -86,9 +93,12 @@ final class Session: ObservableObject {
     private var capture: Capture?
     private var autoStop: Timer?
     private var runtime: (any Transcriber)?
+    private var detector = ActivityDetector()
+    private var hotKey: GlobalHotKey?
 
     init(store: DatasetStore = DatasetStore()) {
         self.store = store
+        outputMode = UserDefaults.standard.string(forKey: "listenOutput").flatMap(ListenOutput.init) ?? .type
         do {
             dataset = try store.load()
             if let id = dataset.modelID { model = try? store.readModel(id) }
@@ -109,13 +119,75 @@ final class Session: ObservableObject {
                 self.cancelRecording("The AirPods stream stopped. Reconnect them and redo this take.")
             }
         }
-        feed.onSample = { [weak self] sample in self?.capture?.samples.append(sample) }
+        feed.onSample = { [weak self] sample in
+            guard let self else { return }
+            self.capture?.samples.append(sample)
+            if self.isListening, let burst = self.detector.push(sample) { self.heard(burst) }
+        }
+        if hotKey == nil {
+            // Control-Option-Space toggles listening from any app.
+            hotKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey | optionKey) { [weak self] in
+                Task { @MainActor in self?.toggleListening() }
+            }
+        }
         feed.start()
         if runtime == nil { checkTranscriber() }
         if currentModel?.needsUpgrade == true { train() }
     }
 
     func retryMotion() { feed.retry() }
+
+    var canListen: Bool { currentModel != nil && loadingError == nil }
+    var latestDetection: Detection? { detections.first }
+    var motionLevel: Double { detector.level }
+
+    func toggleListening() {
+        if isListening {
+            isListening = false
+            detector.reset()
+            return
+        }
+        guard recordingAt == nil, !isTraining else { return }
+        guard canListen else {
+            message = currentModel == nil ? "Train a model first, then turn Listen on." : nil
+            HUD.shared.show("Train a model first", confident: false)
+            return
+        }
+        if outputMode == .type, !TextOutput.canType {
+            TextOutput.requestTypingAccess()
+            message = "To type into other apps, allow Silent Dictation in System Settings → Privacy & Security → Accessibility. Until then recognized phrases are copied to the clipboard."
+        }
+        detector.reset()
+        isListening = true
+        section = .listen
+    }
+
+    /// Classifies a finished burst of motion and sends confident matches to the chosen output.
+    private func heard(_ burst: [MotionSample]) {
+        guard let model = currentModel else { return }
+        let prediction = model.predict(burst, combined: true)
+        var outcome = Detection.Outcome.ignored
+        if prediction.phraseID != nil {
+            if prediction.tentative == true {
+                outcome = .guessed
+            } else {
+                switch outputMode {
+                case .type:
+                    if TextOutput.type(prediction.text + " ") { outcome = .sent }
+                    else { TextOutput.copy(prediction.text); outcome = .copied }
+                case .clipboard:
+                    TextOutput.copy(prediction.text)
+                    outcome = .copied
+                case .showOnly:
+                    outcome = .shown
+                }
+            }
+        }
+        let detection = Detection(prediction: prediction, outcome: outcome)
+        detections.insert(detection, at: 0)
+        if detections.count > 30 { detections.removeLast(detections.count - 30) }
+        if outcome != .ignored { HUD.shared.show(detection.title, confident: outcome != .guessed) }
+    }
 
     func displayMotion() -> [MotionSample] { feed.displaySamples() }
 
@@ -149,7 +221,7 @@ final class Session: ObservableObject {
     var pairedCount: Int { dataset.phrases.reduce(0) { $0 + dataset.pairCount(for: $1.id) } }
     var controlCount: Int { Dataset.trainingControls.indices.filter { dataset.trainingControl($0) != nil }.count }
     var trainedPhraseCount: Int { dataset.phrases.filter { dataset.pairCount(for: $0.id) > 0 }.count }
-    var canTrain: Bool { trainedPhraseCount >= 2 && !isBusy && loadingError == nil }
+    var canTrain: Bool { trainedPhraseCount >= 2 && !isBusy && !isListening && loadingError == nil }
 
     var prompt: Prompt? {
         switch section {
@@ -160,6 +232,7 @@ final class Session: ObservableObject {
             if let selectedControl { return .control(selectedControl) }
             return nil
         case .practice: return currentModel == nil ? nil : .practice
+        case .listen: return nil
         case .evaluate:
             guard evaluationModel != nil, let evaluation = activeEvaluation else { return nil }
             let index = evaluation.results.count
@@ -169,7 +242,7 @@ final class Session: ObservableObject {
 
     var canRecord: Bool {
         if recordingAt != nil { return true }
-        guard prompt != nil, !isBusy, loadingError == nil, motion.rate != nil else { return false }
+        guard prompt != nil, !isListening, !isBusy, loadingError == nil, motion.rate != nil else { return false }
         return true
     }
 
@@ -440,7 +513,7 @@ final class Session: ObservableObject {
     }
 
     func beginEvaluation() {
-        guard !isBusy, activeEvaluation == nil, canEvaluate, let currentModel else { return }
+        guard !isBusy, !isListening, activeEvaluation == nil, canEvaluate, let currentModel else { return }
         var trials = dataset.phrases.flatMap { phrase in
             Array(repeating: Trial(phrase: phrase, control: nil), count: 2)
         }

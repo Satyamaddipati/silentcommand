@@ -228,7 +228,7 @@ struct MotionClassifier: Codable {
 struct Trace: Codable {
     private static let steps = 40
     private static let channels = 6
-    private static let scale = [0.10, 0.10, 0.10, 0.015, 0.015, 0.015]
+    static let scale = [0.10, 0.10, 0.10, 0.015, 0.015, 0.015]
     private let values: [Double]
 
     private init(values: [Double]) { self.values = values }

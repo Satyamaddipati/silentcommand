@@ -27,6 +27,7 @@ struct WorkspaceView: View {
                             switch session.section {
                             case .collect: collection
                             case .practice: practice
+                            case .listen: listen
                             case .evaluate: evaluation
                             }
                         }
@@ -208,6 +209,7 @@ struct WorkspaceView: View {
         switch section {
         case .collect: return "square.stack"
         case .practice: return "waveform"
+        case .listen: return "ear"
         case .evaluate: return "chart.bar.xaxis"
         }
     }
@@ -346,6 +348,72 @@ struct WorkspaceView: View {
                 }
             } else {
                 emptyCard("Train a model first", "Finish a pair for at least two phrases, then choose Train.")
+            }
+        }
+    }
+
+    private var listen: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            Text("Listen").font(.title2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label(session.isListening ? "LISTENING" : "OFF",
+                          systemImage: session.isListening ? "ear.fill" : "ear")
+                        .font(.caption.weight(.semibold)).tracking(1.1)
+                        .foregroundStyle(session.isListening ? mint : Color.secondary)
+                    Spacer()
+                    Text("⌃⌥Space from any app").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(session.isListening ? "Mouth a phrase silently" : "Silently mouth a trained phrase and it is sent where you choose.")
+                    .font(.system(size: 26, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                if session.isListening {
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                        ProgressView(value: min(1, session.motionLevel / 0.6))
+                            .tint(session.motionLevel > 0.3 ? mint : .secondary)
+                            .accessibilityLabel("Motion level")
+                    }
+                }
+                if !session.canListen {
+                    Text("Train a model first. Collect pairs for at least two phrases, then choose Train.")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if session.motion.rate == nil {
+                    Text("Waiting for AirPods motion.").font(.caption).foregroundStyle(.orange)
+                }
+                HStack {
+                    Button(session.isListening ? "Stop listening" : "Start listening") { session.toggleListening() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(session.isListening ? .red : mint)
+                        .foregroundStyle(Color.black)
+                        .disabled(!session.isListening && (!session.canListen || session.recordingAt != nil))
+                    Spacer()
+                    Picker("Send to", selection: $session.outputMode) {
+                        ForEach(ListenOutput.allCases) { Text($0.title).tag($0) }
+                    }
+                    .frame(maxWidth: 330)
+                }
+                if session.outputMode == .type && !TextOutput.canType {
+                    Text("Typing needs Accessibility access (System Settings → Privacy & Security → Accessibility). Until then phrases are copied to the clipboard.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            .card(padding: 20)
+            Text("Only confident matches are sent. Close calls show as a best guess and are not sent.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !session.detections.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(session.detections) { detection in
+                        HStack {
+                            Text(detection.title)
+                                .foregroundStyle(detection.outcome == .ignored || detection.outcome == .guessed ? Color.secondary : Color.primary)
+                            Spacer()
+                            Text(detection.detail).font(.caption).foregroundStyle(.secondary)
+                            Text(detection.date, style: .time).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .font(.callout).padding(.vertical, 7)
+                        Divider()
+                    }
+                }
+                .card()
             }
         }
     }

@@ -144,6 +144,34 @@ struct PrototypeTests {
         #expect(restored.predict(fresh, combined: true).phraseID == testPhrase.id)
     }
 
+    @Test func detectorFindsOnePhraseAndIgnoresStillnessAndLongMovement() throws {
+        func run(_ samples: [MotionSample]) -> [[MotionSample]] {
+            var detector = ActivityDetector()
+            return samples.compactMap { detector.push($0) }
+        }
+        func shifted(_ samples: [MotionSample], by offset: Double) -> [MotionSample] {
+            samples.map { MotionSample(timestamp: $0.timestamp + offset, rotationX: $0.rotationX, rotationY: $0.rotationY,
+                                       rotationZ: $0.rotationZ, accelerationX: $0.accelerationX,
+                                       accelerationY: $0.accelerationY, accelerationZ: $0.accelerationZ) }
+        }
+        let phrase = motion(0, duration: 1.3)
+        let stream = still(seconds: 2, from: 98, last: 0) + phrase.dropFirst() + still(seconds: 2, from: 101.32, last: 0)
+        let found = run(stream)
+        #expect(found.count == 1)
+        let burst = try #require(found.first)
+        let span = burst.last!.timestamp - burst.first!.timestamp
+        #expect(span > 1.2 && span < 2.6)
+        #expect(Trace(burst) != nil)
+
+        #expect(run(still(seconds: 5, from: 100, last: 0)).isEmpty)
+        // Two phrases separated by a pause are two detections.
+        let second = shifted(Array(phrase.dropFirst()), by: 2.5)
+        #expect(run(stream + second + still(seconds: 2, from: 104, last: 0)).count == 2)
+        // A movement that never settles is not a phrase.
+        let long = shifted(motion(0, duration: 9), by: 2)
+        #expect(run(still(seconds: 1, from: 100, last: 0) + long + still(seconds: 2, from: 112, last: 0)).isEmpty)
+    }
+
     private func motion(_ channel: Int?, duration: Double, warp: Double = 1, amplitude: Double = 0.07) -> [MotionSample] {
         let steps = Int(duration * 50)
         return (0...steps).map { index in
