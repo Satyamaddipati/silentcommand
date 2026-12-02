@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SilentDictation
+@testable import SilentCommand
 
 struct PrototypeTests {
     @Test func timeWarpMatchesDifferentTempoAndRejectsControls() throws {

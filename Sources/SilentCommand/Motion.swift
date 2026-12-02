@@ -48,7 +48,7 @@ enum MotionState: Equatable {
         switch self {
         case .checking: return "Checking the headphone motion sensor."
         case .unavailable: return "Wear your AirPods and connect them to this Mac in Control Center."
-        case .permissionDenied: return "Allow Silent Dictation in System Settings → Privacy & Security → Motion & Fitness."
+        case .permissionDenied: return "Allow Silent Command in System Settings → Privacy & Security → Motion & Fitness."
         case .waiting: return "Keep your AirPods in your ears and select them as sound output if samples do not arrive."
         case let .interrupted(reason): return reason
         case .streaming: return "Rotation rate and user acceleration"

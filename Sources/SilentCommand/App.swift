@@ -25,17 +25,17 @@ enum Entry {
                 exit(1)
             }
         } else {
-            SilentDictationApp.main()
+            SilentCommandApp.main()
         }
     }
 }
 
 @MainActor
-private struct SilentDictationApp: App {
+private struct SilentCommandApp: App {
     @StateObject private var session = Session()
 
     var body: some Scene {
-        Window("Silent Dictation", id: "workspace") {
+        Window("Silent Command", id: "workspace") {
             WorkspaceView(session: session)
         }
         .defaultSize(width: 1060, height: 620)
@@ -72,7 +72,7 @@ private struct MenuContent: View {
             openWindow(id: "workspace")
             NSApp.activate(ignoringOtherApps: true)
         }
-        Button("Quit Silent Dictation") { NSApp.terminate(nil) }
+        Button("Quit Silent Command") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

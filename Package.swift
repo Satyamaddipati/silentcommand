@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "SilentDictation",
+    name: "SilentCommand",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "SilentDictation"),
-        .testTarget(name: "SilentDictationTests", dependencies: ["SilentDictation"])
+        .executableTarget(name: "SilentCommand"),
+        .testTarget(name: "SilentCommandTests", dependencies: ["SilentCommand"])
     ]
 )

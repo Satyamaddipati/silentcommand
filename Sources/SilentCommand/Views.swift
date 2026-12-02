@@ -95,7 +95,7 @@ struct WorkspaceView: View {
                 .background(mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Silent Dictation").font(.system(size: 20, weight: .semibold))
+                Text("Silent Command").font(.system(size: 20, weight: .semibold))
                 Text("AirPods motion lab").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

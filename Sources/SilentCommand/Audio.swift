@@ -93,9 +93,9 @@ struct WhistleRuntime: Transcriber {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let state = home.appendingPathComponent("dev/memo-agent/state", isDirectory: true)
         let env = ProcessInfo.processInfo.environment
-        let python = env["SILENT_DICTATION_WHISTLE_PYTHON"].map { URL(fileURLWithPath: $0) }
+        let python = (env["SILENT_COMMAND_WHISTLE_PYTHON"] ?? env["SILENT_DICTATION_WHISTLE_PYTHON"]).map { URL(fileURLWithPath: $0) }
             ?? state.appendingPathComponent("cactus-runtime/bin/python")
-        let weights = env["SILENT_DICTATION_WHISTLE_WEIGHTS"].map { URL(fileURLWithPath: $0) }
+        let weights = (env["SILENT_COMMAND_WHISTLE_WEIGHTS"] ?? env["SILENT_DICTATION_WHISTLE_WEIGHTS"]).map { URL(fileURLWithPath: $0) }
             ?? state.appendingPathComponent("models/whistle/whistle.cact")
         guard FileManager.default.isExecutableFile(atPath: python.path),
               FileManager.default.isReadableFile(atPath: weights.path),

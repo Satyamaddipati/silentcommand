@@ -159,7 +159,7 @@ final class Session: ObservableObject {
         }
         if outputMode == .type, !TextOutput.canType {
             TextOutput.requestTypingAccess()
-            message = "To type into other apps, allow Silent Dictation in System Settings → Privacy & Security → Accessibility. Until then recognized phrases are copied to the clipboard."
+            message = "To type into other apps, allow Silent Command in System Settings → Privacy & Security → Accessibility. Until then recognized phrases are copied to the clipboard."
         }
         detector.reset()
         isListening = true
@@ -345,7 +345,7 @@ final class Session: ObservableObject {
         }
     }
 
-    private static let microphonePermissionMessage = "Allow Silent Dictation in System Settings → Privacy & Security → Microphone."
+    private static let microphonePermissionMessage = "Allow Silent Command in System Settings → Privacy & Security → Microphone."
 
     private func beginRecording(_ prompt: Prompt) {
         let id = UUID()

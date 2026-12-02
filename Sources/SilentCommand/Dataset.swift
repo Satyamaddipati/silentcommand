@@ -133,8 +133,15 @@ struct DatasetStore {
     private let decoder = JSONDecoder()
 
     static var defaultFolder: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Silent Dictation", isDirectory: true)
+        let manager = FileManager.default
+        let support = manager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let folder = support.appendingPathComponent("Silent Command", isDirectory: true)
+        // The app was first called Silent Dictation. Carry its recordings over once.
+        let previous = support.appendingPathComponent("Silent Dictation", isDirectory: true)
+        if !manager.fileExists(atPath: folder.path), manager.fileExists(atPath: previous.path) {
+            try? manager.moveItem(at: previous, to: folder)
+        }
+        return folder
     }
 
     init(folder: URL = Self.defaultFolder) {

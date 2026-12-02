@@ -1,17 +1,17 @@
-# Silent Dictation
+# Silent Command
 
-A standalone macOS 14+ prototype for recognizing a small vocabulary from AirPods motion. It keeps the dataset and models under `~/Library/Application Support/Silent Dictation/`.
+A standalone macOS 14+ prototype for recognizing a small vocabulary from AirPods motion. It keeps the dataset and models under `~/Library/Application Support/Silent Command/`.
 
 ## Run
 
-Requires macOS 14+ and the Swift toolchain (Xcode or the Command Line Tools). Run the commands from the repository root. The build ad-hoc signs the app unless `SILENT_DICTATION_SIGNING_IDENTITY` names a certificate; building prints a few compiler warnings that do not affect the app.
+Requires macOS 14+ and the Swift toolchain (Xcode or the Command Line Tools). Run the commands from the repository root. The build ad-hoc signs the app unless `SILENT_COMMAND_SIGNING_IDENTITY` names a certificate; building prints a few compiler warnings that do not affect the app.
 
 ```sh
 ./scripts/build.sh
-open "dist/Silent Dictation.app"
+open "dist/Silent Command.app"
 ```
 
-Always launch the app with `open` or from Finder. Run directly from a terminal, macOS stops it when it asks for motion access. The `--probe-motion` check works the same way: `open -W -n --stdout "$(tty)" "dist/Silent Dictation.app" --args --probe-motion`.
+Always launch the app with `open` or from Finder. Run directly from a terminal, macOS stops it when it asks for motion access. The `--probe-motion` check works the same way: `open -W -n --stdout "$(tty)" "dist/Silent Command.app" --args --probe-motion`.
 
 Wear your AirPods, connect them to the Mac, and select them as sound output. The app enables recording after it receives a live motion stream and shows the observed sample rate. Allow Motion & Fitness access if macOS asks. The first spoken take also needs microphone access. After granting it, press Space again when you are ready. Spoken takes use the Mac’s default input from Sound settings.
 
@@ -34,20 +34,20 @@ After training, open the **Listen** tab or press **Control-Option-Space** from a
 - **Type into the active app** sends the phrase and a trailing space as keystrokes. macOS requires Accessibility access (System Settings → Privacy & Security → Accessibility). Until you allow it, phrases are copied to the clipboard instead. A rebuilt app that is only ad-hoc signed may need that permission granted again.
 - **Copy to clipboard**, or **Only show it** for testing.
 
-Choose the output on the Listen tab or from the menu bar item. The menu bar item also starts and stops listening, shows the last detection and AirPods status, opens the window, and quits. The Listen tab keeps the last 30 detections and shows a live motion level. Data lives in `~/Library/Application Support/Silent Dictation/`, which is also where `--cross-validate` reads when you pass no folder.
+Choose the output on the Listen tab or from the menu bar item. The menu bar item also starts and stops listening, shows the last detection and AirPods status, opens the window, and quits. The Listen tab keeps the last 30 detections and shows a live motion level. Data lives in `~/Library/Application Support/Silent Command/`, which is also where `--cross-validate` reads when you pass no folder.
 
 Only confident matches are sent. A close call appears as a best guess in the overlay and the Listen history and is never sent. Head movement and idle motion are rejected by the controls you recorded. Recording and training are paused while listening. It recognizes only the phrases you trained, not free-form speech.
 
 ## Transcripts
 
-Spoken takes are transcribed only so you can check their labels; recording never waits for it. The app uses a local Memo Agent Whistle install when one is present (Python runtime and `whistle.cact` weights under `~/dev/memo-agent/state/`, or `SILENT_DICTATION_WHISTLE_PYTHON` and `SILENT_DICTATION_WHISTLE_WEIGHTS`). Otherwise it uses Apple's speech recognizer, on device when supported, after you allow Speech Recognition.
+Spoken takes are transcribed only so you can check their labels; recording never waits for it. The app uses a local Memo Agent Whistle install when one is present (Python runtime and `whistle.cact` weights under `~/dev/memo-agent/state/`, or `SILENT_COMMAND_WHISTLE_PYTHON` and `SILENT_COMMAND_WHISTLE_WEIGHTS` (the older `SILENT_DICTATION_*` names still work)). Otherwise it uses Apple's speech recognizer, on device when supported, after you allow Speech Recognition.
 
 ## Offline accuracy check
 
 Estimate accuracy from the takes you have already recorded, without a new evaluation round:
 
 ```sh
-"dist/Silent Dictation.app/Contents/MacOS/SilentDictation" --cross-validate
+"dist/Silent Command.app/Contents/MacOS/SilentCommand" --cross-validate
 ```
 
 Each phrase pair is held out in turn and its silent take is scored by both models trained on the rest; each training control is held out the same way and counts as correct when rejected. Evaluation takes are scored by a model trained on all training takes. Add `--sweep` to rank 54 classifier settings, or pass a dataset folder after `--cross-validate`.
