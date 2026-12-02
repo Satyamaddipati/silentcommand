@@ -38,6 +38,13 @@ Choose the output on the Listen tab or from the menu bar item. The menu bar item
 
 Only confident matches are sent. A close call appears as a best guess in the overlay and the Listen history and is never sent. Head movement and idle motion are rejected by the controls you recorded. Recording and training are paused while listening. It recognizes only the phrases you trained, not free-form speech.
 
+## If motion never starts
+
+Run `open -W -n --stdout "$TMPDIR/diag.txt" --stderr "$TMPDIR/diag.txt" "dist/Silent Command.app" --args --diagnose-motion; cat "$TMPDIR/diag.txt"` with your AirPods in your ears. It reports Core Motion's authorization, whether motion is available and active, and whether it ever sees the headphones connect. Common causes:
+
+- The AirPods are not the Mac's **sound output** (System Settings → Sound), often because they are connected to an iPhone.
+- Motion & Fitness was never granted or was forgotten after a rebuild. `scripts/build.sh` pins the signing requirement to the bundle ID so grants persist. If it still shows `notDetermined`, run `tccutil reset Motion com.silentcommand.app` and relaunch.
+
 ## Transcripts
 
 Spoken takes are transcribed only so you can check their labels; recording never waits for it. The app uses a local Memo Agent Whistle install when one is present (Python runtime and `whistle.cact` weights under `~/dev/memo-agent/state/`, or `SILENT_COMMAND_WHISTLE_PYTHON` and `SILENT_COMMAND_WHISTLE_WEIGHTS` (the older `SILENT_DICTATION_*` names still work)). Otherwise it uses Apple's speech recognizer, on device when supported, after you allow Speech Recognition.

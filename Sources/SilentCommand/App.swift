@@ -8,6 +8,8 @@ enum Entry {
         let arguments = CommandLine.arguments
         if arguments.contains("--probe-motion") {
             runMotionProbe()
+        } else if arguments.contains("--diagnose-motion") {
+            MotionDiagnosis().run(seconds: 15)
         } else if let index = arguments.firstIndex(of: "--cross-validate") {
             do {
                 try runCrossValidation(arguments: Array(arguments[(index + 1)...]))

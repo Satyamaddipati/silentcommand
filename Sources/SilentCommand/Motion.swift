@@ -220,3 +220,46 @@ enum AudioRoute {
         return "Sound is playing through \(output.name), not your AirPods. Choose your AirPods under System Settings → Sound → Output. If they are not listed, they are probably connected to your iPhone: turn off its Bluetooth or tap Connect in Control Center on this Mac."
     }
 }
+
+/// Asks Core Motion directly what it sees, to explain a stream that never starts.
+final class MotionDiagnosis: NSObject, CMHeadphoneMotionManagerDelegate {
+    private let manager = CMHeadphoneMotionManager()
+    private var events: [String] = []
+    private var samples = 0
+    private var firstError: String?
+    private let began = Date()
+
+    private func note(_ text: String) {
+        events.append(String(format: "%5.1fs  %@", Date().timeIntervalSince(began), text))
+    }
+
+    func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) { note("Core Motion: headphones CONNECTED") }
+    func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) { note("Core Motion: headphones DISCONNECTED") }
+
+    func run(seconds: Double) {
+        manager.delegate = self
+        let names = ["notDetermined", "restricted", "denied", "authorized"]
+        let status = Int(CMHeadphoneMotionManager.authorizationStatus().rawValue)
+        print("authorization:        \(names.indices.contains(status) ? names[status] : String(status))")
+        print("device motion available: \(manager.isDeviceMotionAvailable)")
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
+            guard let self else { return }
+            if let error, self.firstError == nil {
+                self.firstError = "\((error as NSError).domain) \((error as NSError).code): \(error.localizedDescription)"
+                self.note("error " + self.firstError!)
+            }
+            if motion != nil {
+                if self.samples == 0 { self.note("first motion sample") }
+                self.samples += 1
+            }
+        }
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        print("device motion active:  \(manager.isDeviceMotionActive)")
+        print("samples in \(Int(seconds)) s:       \(samples)")
+        print("events:")
+        events.forEach { print("  " + $0) }
+        if events.isEmpty { print("  (none: Core Motion never reported the headphones or an error)") }
+        manager.stopDeviceMotionUpdates()
+    }
+}
