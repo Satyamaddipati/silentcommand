@@ -25,6 +25,15 @@ The **Live motion** sidebar shows the last three seconds of rotation rate and us
 
 Recordings include the original Core Motion timestamps and rotation rate (rad/s) and user acceleration (g) on all three axes. Spoken captures also store mono 16-bit, 16 kHz WAV files and the host uptime when audio recording started. Phase labels, pair slots, superseded takes, transcripts, sample rates, and evaluation results are in `dataset.json`. Use **Local recordings** to find them. The app resumes incomplete pairs and evaluation rounds after relaunch.
 
+## Listen (daily use)
+
+After training, open the **Listen** tab or press **Control-Option-Space** from any app (also in the menu bar item, the waveform icon). Silently mouth a trained phrase. The app finds the burst of motion on its own, with no key press, and sends the phrase where you choose:
+
+- **Type into the active app** sends the phrase and a trailing space as keystrokes. macOS requires Accessibility access (System Settings → Privacy & Security → Accessibility). Until you allow it, phrases are copied to the clipboard instead. A rebuilt app that is only ad-hoc signed may need that permission granted again.
+- **Copy to clipboard**, or **Only show it** for testing.
+
+Only confident matches are sent. A close call appears as a best guess in the overlay and the Listen history and is never sent. Head movement and idle motion are rejected by the controls you recorded. Recording and training are paused while listening. It recognizes only the phrases you trained, not free-form speech.
+
 ## Transcripts
 
 Spoken takes are transcribed only so you can check their labels; recording never waits for it. The app uses a local Memo Agent Whistle install when one is present (Python runtime and `whistle.cact` weights under `~/dev/memo-agent/state/`, or `SILENT_DICTATION_WHISTLE_PYTHON` and `SILENT_DICTATION_WHISTLE_WEIGHTS`). Otherwise it uses Apple's speech recognizer, on device when supported, after you allow Speech Recognition.
