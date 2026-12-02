@@ -104,9 +104,21 @@ struct WorkspaceView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(session.motion.rate == nil ? Color.orange : mint)
                     .monospacedDigit()
-                Text(session.motion.detail)
-                    .font(.caption).foregroundStyle(.secondary)
+                // The sound route can change without a motion update, so re-read it while waiting.
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    Text(session.motion.detail)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if session.motion.rate == nil {
+                    Button("Open Sound settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!)
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
             }
+            .frame(maxWidth: 520, alignment: .trailing)
             Button { session.retryMotion() } label: {
                 Image(systemName: "arrow.clockwise")
             }

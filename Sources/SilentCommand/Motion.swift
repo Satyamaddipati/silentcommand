@@ -1,3 +1,4 @@
+import CoreAudio
 import CoreMotion
 import Foundation
 
@@ -49,7 +50,7 @@ enum MotionState: Equatable {
         case .checking: return "Checking the headphone motion sensor."
         case .unavailable: return "Wear your AirPods and connect them to this Mac in Control Center."
         case .permissionDenied: return "Allow Silent Command in System Settings → Privacy & Security → Motion & Fitness."
-        case .waiting: return "Keep your AirPods in your ears and select them as sound output if samples do not arrive."
+        case .waiting: return AudioRoute.waitingHint()
         case let .interrupted(reason): return reason
         case .streaming: return "Rotation rate and user acceleration"
         }
@@ -182,5 +183,40 @@ func runMotionProbe(seconds: Double = 8) {
     print("Core Motion callbacks with valid samples: \(feed.samplesReceived)")
     if let sample = feed.lastSample, let json = try? JSONEncoder().encode(sample) {
         print(String(decoding: json, as: UTF8.self))
+    }
+}
+
+
+/// Headphone motion only streams from AirPods that are the Mac's active sound output.
+enum AudioRoute {
+    private static func defaultOutput() -> (name: String, bluetooth: Bool)? {
+        func property<T: FixedWidthInteger>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, as type: T.Type, default value: T) -> T? {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var result = value
+            var size = UInt32(MemoryLayout<T>.size)
+            return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &result) == noErr ? result : nil
+        }
+        guard let device = property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
+                                    as: AudioDeviceID.self, default: 0), device != 0 else { return nil }
+        var nameAddress = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+        var nameRef: Unmanaged<CFString>?
+        var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &nameAddress, 0, nil, &nameSize, &nameRef) == noErr,
+              let name = nameRef?.takeRetainedValue() else { return nil }
+        let transport = property(device, kAudioDevicePropertyTransportType, as: UInt32.self, default: 0) ?? 0
+        let bluetooth = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+        return (name as String, bluetooth)
+    }
+
+    static func waitingHint() -> String {
+        guard let output = defaultOutput() else {
+            return "Wear your AirPods and choose them under System Settings → Sound → Output."
+        }
+        if output.bluetooth {
+            return "Sound is going to \(output.name). Keep it in your ears; motion can take a few seconds to start."
+        }
+        return "Sound is playing through \(output.name), not your AirPods. Choose your AirPods under System Settings → Sound → Output. If they are not listed, they are probably connected to your iPhone: turn off its Bluetooth or tap Connect in Control Center on this Mac."
     }
 }
