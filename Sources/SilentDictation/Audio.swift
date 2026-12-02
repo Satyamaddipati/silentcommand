@@ -1,7 +1,90 @@
 import AVFoundation
 import Foundation
+import Speech
 
-struct WhistleRuntime {
+/// Transcribes spoken reference takes so the label can be checked. Recording never depends on it.
+protocol Transcriber: Sendable {
+    var name: String { get }
+    func check() throws
+    func transcribe(_ audio: URL) throws -> String
+}
+
+enum Transcribers {
+    /// Prefers a local Whistle install and otherwise uses Apple's speech recognizer.
+    static func preferred() async throws -> any Transcriber {
+        if let whistle = try? WhistleRuntime.installed() {
+            if (try? await Task.detached(priority: .userInitiated) { try whistle.check() }.value) != nil {
+                return whistle
+            }
+        }
+        let speech = AppleSpeech()
+        try await speech.authorize()
+        try speech.check()
+        return speech
+    }
+}
+
+struct AppleSpeech: Transcriber {
+    private let locale = Locale(identifier: "en-US")
+
+    var name: String {
+        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true
+            ? "Apple Speech · on device" : "Apple Speech"
+    }
+
+    func authorize() async throws {
+        let status = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        guard status == .authorized else {
+            throw PrototypeError.message("Transcripts are off. Allow Speech Recognition in System Settings → Privacy & Security to check spoken takes.")
+        }
+    }
+
+    func check() throws {
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            throw PrototypeError.message("Speech recognition is unavailable. Spoken takes still record without transcripts.")
+        }
+    }
+
+    func transcribe(_ audio: URL) throws -> String {
+        guard let recognizer = SFSpeechRecognizer(locale: locale) else {
+            throw PrototypeError.message("Speech recognition is unavailable.")
+        }
+        let request = SFSpeechURLRecognitionRequest(url: audio)
+        request.shouldReportPartialResults = false
+        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        request.contextualStrings = []
+        let done = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var outcome: Result<String, Error>?
+        let task = recognizer.recognitionTask(with: request) { result, error in
+            lock.lock()
+            defer { lock.unlock() }
+            guard outcome == nil else { return }
+            if let result, result.isFinal {
+                outcome = .success(result.bestTranscription.formattedString)
+            } else if let error {
+                // "No speech detected" is reported as an error; treat it as an empty transcript.
+                let nsError = error as NSError
+                outcome = nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 1110
+                    ? .success("") : .failure(error)
+            } else { return }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + 25) == .success else {
+            task.cancel()
+            throw PrototypeError.message("Speech recognition timed out.")
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return try outcome!.get().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+struct WhistleRuntime: Transcriber {
+    var name: String { "Whistle · local" }
+
     let python: URL
     let weights: URL
     let script: URL

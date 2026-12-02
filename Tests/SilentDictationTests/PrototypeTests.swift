@@ -1,51 +1,111 @@
 import Foundation
-import XCTest
+import Testing
 @testable import SilentDictation
 
-final class PrototypeTests: XCTestCase {
-    func testTimeWarpMatchesDifferentTempoAndRejectsControls() throws {
+struct PrototypeTests {
+    @Test func timeWarpMatchesDifferentTempoAndRejectsControls() throws {
         let first = UUID()
         let second = UUID()
-        let reference = try XCTUnwrap(Trace(motion(0, duration: 1.3)))
-        let newTempo = try XCTUnwrap(Trace(motion(0, duration: 2.1, warp: 1.35)))
-        let other = try XCTUnwrap(Trace(motion(1, duration: 1.45)))
-        let idle = try XCTUnwrap(Trace(motion(nil, duration: 1.5)))
+        let reference = try #require(Trace(motion(0, duration: 1.3)))
+        let newTempo = try #require(Trace(motion(0, duration: 2.1, warp: 1.35)))
+        let other = try #require(Trace(motion(1, duration: 1.45)))
+        let idle = try #require(Trace(motion(nil, duration: 1.5)))
         let classifier = MotionClassifier([
             Example(label: first, pairIndex: 1, kind: .spoken, trace: reference),
             Example(label: second, pairIndex: 1, kind: .spoken, trace: other),
             Example(label: nil, pairIndex: nil, kind: .trainingControl, trace: idle)
         ])
-        XCTAssertLessThan(reference.distance(to: newTempo), reference.distance(to: other))
-        XCTAssertEqual(classifier.match(newTempo)?.label, first)
-        XCTAssertNil(classifier.match(idle))
+        #expect(reference.distance(to: newTempo) < reference.distance(to: other))
+        #expect(classifier.match(newTempo)?.label == first)
+        #expect(classifier.match(idle) == nil)
     }
 
-    func testClosePhrasesReturnTentativeGuessWhileControlsAreRejected() throws {
+    @Test func closePhrasesReturnTentativeGuessWhileControlsAreRejected() throws {
         let first = UUID()
         let second = UUID()
-        let phrase = try XCTUnwrap(Trace(motion(0, duration: 1.5)))
-        let idle = try XCTUnwrap(Trace(motion(nil, duration: 1.5)))
-        let head = try XCTUnwrap(Trace(motion(0, duration: 1.5, amplitude: 0.7)))
+        let phrase = try #require(Trace(motion(0, duration: 1.5)))
+        let idle = try #require(Trace(motion(nil, duration: 1.5)))
+        let head = try #require(Trace(motion(0, duration: 1.5, amplitude: 0.7)))
         let classifier = MotionClassifier([
             Example(label: first, pairIndex: 1, kind: .silent, trace: phrase),
             Example(label: second, pairIndex: 1, kind: .silent, trace: phrase),
             Example(label: nil, pairIndex: nil, kind: .trainingControl, trace: idle, control: .idle),
             Example(label: nil, pairIndex: nil, kind: .trainingControl, trace: head, control: .head)
         ])
-        let match = try XCTUnwrap(classifier.match(phrase))
-        XCTAssertTrue(match.tentative)
-        XCTAssertEqual(Set([match.label, try XCTUnwrap(match.alternative)]), Set([first, second]))
-        XCTAssertNil(classifier.match(idle))
-        XCTAssertNil(classifier.match(head))
+        let match = try #require(classifier.match(phrase))
+        #expect(match.tentative)
+        #expect(Set([match.label, try #require(match.alternative)]) == Set([first, second]))
+        #expect(classifier.match(idle) == nil)
+        #expect(classifier.match(head) == nil)
 
         let encoded = try JSONEncoder().encode(classifier)
-        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         legacy.removeValue(forKey: "calibration")
         let restored = try JSONDecoder().decode(MotionClassifier.self, from: JSONSerialization.data(withJSONObject: legacy))
-        XCTAssertNil(restored.match(phrase))
+        #expect(restored.match(phrase) == nil)
     }
 
-    func testTrainAndReloadKeepBothModelsAndExcludeHeldOutAndReplacedTakes() throws {
+    @Test func modelsSavedBeforeTuningKeepTheOriginalFeatures() throws {
+        let classifier = MotionClassifier([
+            Example(label: UUID(), pairIndex: 1, kind: .spoken, trace: try #require(Trace(motion(0, duration: 1.3))))
+        ])
+        #expect(classifier.settings == .standard)
+        var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(classifier)) as? [String: Any])
+        saved.removeValue(forKey: "tuning")
+        let restored = try JSONDecoder().decode(MotionClassifier.self, from: JSONSerialization.data(withJSONObject: saved))
+        #expect(restored.settings == .original)
+        #expect(!restored.settings.trimsInactivity)
+    }
+
+    @Test func trimmingIgnoresStillnessAroundThePhrase() throws {
+        let bare = motion(0, duration: 1.3)
+        let padded = still(seconds: 1.2, from: 98.8, last: 0) + bare.dropFirst() + still(seconds: 1.5, from: 101.32, last: 0)
+        let window = try #require(Trace.activeWindow(padded))
+        let start = padded[window.lowerBound].timestamp
+        let end = padded[window.upperBound].timestamp
+        #expect(start > 99.5 && start < 100.2)
+        #expect(end > 101.1 && end < 101.8)
+        #expect(Trace.activeWindow(motion(nil, duration: 2)) == nil)
+
+        let reference = try #require(Trace(bare))
+        let trimmed = try #require(Trace(padded, trimming: true))
+        let untrimmed = try #require(Trace(padded, trimming: false))
+        #expect(reference.distance(to: trimmed) < reference.distance(to: untrimmed) / 2)
+    }
+
+    @Test func crossValidationScoresHeldOutPairsAndControls() {
+        let phrases = (0..<3).map { _ in UUID() }
+        var recordings: [Recording] = []
+        for (channel, label) in phrases.enumerated() {
+            for pair in 1...3 {
+                let jitter = Double(pair) * 0.07
+                recordings.append(Recording(label: label, pairIndex: pair, kind: .spoken,
+                                            samples: motion(channel, duration: 1.2 + jitter, warp: 1 + jitter)))
+                recordings.append(Recording(label: label, pairIndex: pair, kind: .silent,
+                                            samples: motion(channel, duration: 1.6 - jitter, warp: 1.1 - jitter,
+                                                            amplitude: 0.05)))
+            }
+        }
+        recordings.append(Recording(label: nil, pairIndex: nil, kind: .trainingControl, control: .idle,
+                                    samples: motion(nil, duration: 2)))
+        recordings.append(Recording(label: nil, pairIndex: nil, kind: .trainingControl, control: .idle,
+                                    samples: motion(nil, duration: 2.2)))
+        let validation = CrossValidation(training: recordings,
+                                         evaluation: [Recording(label: phrases[1], pairIndex: nil, kind: .evaluation,
+                                                                samples: motion(1, duration: 1.5, warp: 1.2))])
+        let reports = validation.run([.standard, .original])
+        for report in reports {
+            #expect(report.combined.trials == 9)
+            // Distinct synthetic phrases are never confused; extreme held-out tempos may be rejected.
+            #expect(report.combined.correct + report.combined.unsure == 9)
+            #expect(report.combined.correct >= 6)
+            #expect(report.combinedControls.trials == 2)
+            #expect(report.combinedControls.correct == 2)
+            #expect(report.combinedEvaluation.correct == 1)
+        }
+    }
+
+    @Test func trainAndReloadKeepBothModelsAndExcludeHeldOutAndReplacedTakes() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = DatasetStore(folder: folder)
@@ -71,16 +131,17 @@ final class PrototypeTests: XCTestCase {
         dataset.takes.append(control)
         try store.save(dataset)
         let loaded = try store.load()
-        XCTAssertEqual(loaded.nextPair, PairSlot(phraseID: testPhrase.id, index: 2))
+        #expect(loaded.nextPair == PairSlot(phraseID: testPhrase.id, index: 2))
         let fitted = try ModelBundle.train(dataset: loaded, store: store)
-        XCTAssertFalse(fitted.trainingIDs.contains(outdated.id))
-        XCTAssertEqual(fitted.spoken.examples.map(\.kind), [.spoken, .spoken, .trainingControl])
-        XCTAssertEqual(fitted.combined.examples.map(\.kind), [.spoken, .silent, .spoken, .silent, .trainingControl])
+        #expect(!fitted.trainingIDs.contains(outdated.id))
+        #expect(!fitted.needsUpgrade)
+        #expect(fitted.spoken.examples.map(\.kind) == [.spoken, .spoken, .trainingControl])
+        #expect(fitted.combined.examples.map(\.kind) == [.spoken, .silent, .spoken, .silent, .trainingControl])
         try store.writeModel(fitted)
         let restored = try store.readModel(fitted.id)
-        let fresh = Trace(motion(0, duration: 1.7, warp: 1.25))
-        XCTAssertEqual(restored.predict(fresh, combined: false).phraseID, testPhrase.id)
-        XCTAssertEqual(restored.predict(fresh, combined: true).phraseID, testPhrase.id)
+        let fresh = motion(0, duration: 1.7, warp: 1.25)
+        #expect(restored.predict(fresh, combined: false).phraseID == testPhrase.id)
+        #expect(restored.predict(fresh, combined: true).phraseID == testPhrase.id)
     }
 
     private func motion(_ channel: Int?, duration: Double, warp: Double = 1, amplitude: Double = 0.07) -> [MotionSample] {
@@ -91,6 +152,15 @@ final class PrototypeTests: XCTestCase {
             return MotionSample(timestamp: 100 + Double(index) / 50,
                                 rotationX: channel == 0 ? value : 0, rotationY: channel == 1 ? value : 0,
                                 rotationZ: 0, accelerationX: 0, accelerationY: 0, accelerationZ: 0)
+        }
+    }
+
+    /// Near-still samples with sensor-sized noise, ending at `from + seconds`.
+    private func still(seconds: Double, from start: Double, last: Int) -> [MotionSample] {
+        (0..<Int(seconds * 50)).map { index in
+            let noise = 0.002 * sin(Double(index) * 2.3)
+            return MotionSample(timestamp: start + Double(index) / 50, rotationX: noise, rotationY: -noise,
+                                rotationZ: noise / 2, accelerationX: noise / 10, accelerationY: 0, accelerationZ: 0)
         }
     }
 

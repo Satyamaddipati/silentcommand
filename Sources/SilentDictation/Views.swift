@@ -281,7 +281,7 @@ struct WorkspaceView: View {
         }
         let mismatch = transcript.map { normalized($0) != normalized(take.label ?? "") } ?? false
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Whistle transcript").font(.subheadline.weight(.semibold))
+            Text("Transcript").font(.subheadline.weight(.semibold))
             Text(take.transcriptionError ?? transcript.flatMap { $0.isEmpty ? nil : $0 }
                  ?? (transcript == "" ? "No speech recognized" : "Transcribing locally…"))
                 .font(.callout)
@@ -423,10 +423,10 @@ struct WorkspaceView: View {
             } else if session.isRequestingMic {
                 Text("Waiting for microphone access…").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(session.whistleStatus)
-                    .font(.caption).foregroundStyle(session.whistleReady ? Color.secondary : .orange)
+                Text(session.transcriberStatus)
+                    .font(.caption).foregroundStyle(session.transcriberReady ? Color.secondary : .orange)
                     .lineLimit(2)
-                    .help(session.whistleStatus)
+                    .help(session.transcriberStatus)
             }
             Spacer(minLength: 8)
             Button {

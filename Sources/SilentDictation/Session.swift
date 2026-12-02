@@ -65,8 +65,8 @@ private struct Capture {
 final class Session: ObservableObject {
     @Published private(set) var dataset = Dataset()
     @Published private(set) var motion: MotionState = .checking
-    @Published private(set) var whistleStatus = "Checking local Whistle…"
-    @Published private(set) var whistleReady = false
+    @Published private(set) var transcriberStatus = "Checking transcription…"
+    @Published private(set) var transcriberReady = false
     @Published private(set) var model: ModelBundle?
     @Published private(set) var evaluationModel: ModelBundle?
     @Published private(set) var loadingError: String?
@@ -85,7 +85,7 @@ final class Session: ObservableObject {
     private let feed = MotionFeed()
     private var capture: Capture?
     private var autoStop: Timer?
-    private var runtime: WhistleRuntime?
+    private var runtime: (any Transcriber)?
 
     init(store: DatasetStore = DatasetStore()) {
         self.store = store
@@ -111,36 +111,30 @@ final class Session: ObservableObject {
         }
         feed.onSample = { [weak self] sample in self?.capture?.samples.append(sample) }
         feed.start()
-        if runtime == nil { checkWhistle() }
-        if currentModel?.usesLegacyClassifier == true { train() }
+        if runtime == nil { checkTranscriber() }
+        if currentModel?.needsUpgrade == true { train() }
     }
 
     func retryMotion() { feed.retry() }
 
     func displayMotion() -> [MotionSample] { feed.displaySamples() }
 
-    func checkWhistle() {
-        whistleStatus = "Checking local Whistle…"
-        do {
-            let local = try WhistleRuntime.installed()
-            Task {
-                do {
-                    try await Task.detached(priority: .userInitiated) { try local.check() }.value
-                    runtime = local
-                    whistleReady = true
-                    whistleStatus = "Whistle ready · local"
-                    for take in dataset.takes where take.kind == .spoken && take.supersededBy == nil &&
-                        take.transcript == nil && take.transcriptionError == nil {
-                        transcribe(take.id)
-                    }
-                } catch {
-                    whistleReady = false
-                    whistleStatus = error.localizedDescription
+    func checkTranscriber() {
+        transcriberStatus = "Checking transcription…"
+        Task {
+            do {
+                let local = try await Transcribers.preferred()
+                runtime = local
+                transcriberReady = true
+                transcriberStatus = "Transcripts: \(local.name)"
+                for take in dataset.takes where take.kind == .spoken && take.supersededBy == nil &&
+                    take.transcript == nil && take.transcriptionError == nil {
+                    transcribe(take.id)
                 }
+            } catch {
+                transcriberReady = false
+                transcriberStatus = error.localizedDescription
             }
-        } catch {
-            whistleReady = false
-            whistleStatus = error.localizedDescription
         }
     }
 
@@ -175,8 +169,8 @@ final class Session: ObservableObject {
 
     var canRecord: Bool {
         if recordingAt != nil { return true }
-        guard let prompt, !isBusy, loadingError == nil, motion.rate != nil else { return false }
-        return !prompt.usesMicrophone || whistleReady
+        guard prompt != nil, !isBusy, loadingError == nil, motion.rate != nil else { return false }
+        return true
     }
 
     var displayedSpoken: Take? {
@@ -310,7 +304,7 @@ final class Session: ObservableObject {
     private func finishRecording() {
         let stopUptime = ProcessInfo.processInfo.systemUptime
         guard let recording = endRecording() else { return }
-        guard let hz = MotionSample.rate(recording.samples), let trace = Trace(recording.samples) else {
+        guard let hz = MotionSample.rate(recording.samples), Trace(recording.samples) != nil else {
             store.removeUncommittedFiles(recording.id)
             message = "Too little continuous motion data. Keep recording for at least half a second and try again."
             return
@@ -319,7 +313,7 @@ final class Session: ObservableObject {
             if recording.prompt.usesMicrophone { try ensureAudioRecorded(at: store.audioURL(recording.id)) }
             let take = makeTake(recording, stopUptime: stopUptime, hz: hz)
             try store.writeMotion(recording.samples, id: take.id)
-            try save(take, trace: trace, prompt: recording.prompt)
+            try save(take, samples: recording.samples, prompt: recording.prompt)
         } catch {
             store.removeUncommittedFiles(recording.id)
             message = error.localizedDescription
@@ -360,7 +354,7 @@ final class Session: ObservableObject {
                     observedHz: hz)
     }
 
-    private func save(_ take: Take, trace: Trace, prompt: Prompt) throws {
+    private func save(_ take: Take, samples: [MotionSample], prompt: Prompt) throws {
         var updated = dataset
         switch prompt {
         case let .pair(_, slot, kind):
@@ -377,7 +371,7 @@ final class Session: ObservableObject {
                 throw PrototypeError.message("The evaluation could not find its model and prompt.")
             }
             updated.evaluations[position].results.append(TrialResult(takeID: take.id,
-                spoken: model.predict(trace, combined: false), combined: model.predict(trace, combined: true)))
+                spoken: model.predict(samples, combined: false), combined: model.predict(samples, combined: true)))
         case .practice: break
         }
         updated.takes.append(take)
@@ -391,7 +385,7 @@ final class Session: ObservableObject {
         case .control:
             moveToNextCollection()
         case .practice:
-            practiceResult = currentModel?.predict(trace, combined: true) ?? .unsure
+            practiceResult = currentModel?.predict(samples, combined: true) ?? .unsure
         case .evaluation:
             break
         }

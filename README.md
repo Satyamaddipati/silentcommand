@@ -9,6 +9,8 @@ A standalone macOS 14+ prototype for recognizing a small vocabulary from AirPods
 open "dist/Silent Dictation.app"
 ```
 
+Always launch the app with `open` or from Finder. Run directly from a terminal, macOS stops it when it asks for motion access. The `--probe-motion` check works the same way: `open -W -n --stdout "$(tty)" "dist/Silent Dictation.app" --args --probe-motion`.
+
 Wear your AirPods, connect them to the Mac, and select them as sound output. The app enables recording after it receives a live motion stream and shows the observed sample rate. Allow Motion & Fitness access if macOS asks. The first spoken take also needs microphone access. After granting it, press Space again when you are ready. Spoken takes use the Mac’s default input from Sound settings.
 
 The **Live motion** sidebar shows the last three seconds of rotation rate and user acceleration on the X, Y, and Z axes. The sidebar button in the header toggles it. The plots update whenever motion is streaming, including between takes.
@@ -23,10 +25,24 @@ The **Live motion** sidebar shows the last three seconds of rotation rate and us
 
 Recordings include the original Core Motion timestamps and rotation rate (rad/s) and user acceleration (g) on all three axes. Spoken captures also store mono 16-bit, 16 kHz WAV files and the host uptime when audio recording started. Phase labels, pair slots, superseded takes, transcripts, sample rates, and evaluation results are in `dataset.json`. Use **Local recordings** to find them. The app resumes incomplete pairs and evaluation rounds after relaunch.
 
-## Local Whistle
+## Transcripts
 
-The app uses the installed Memo Agent Python runtime and local `whistle.cact` weights through the Cactus Whistle file API. It does not launch Memo Agent or write to its files. The defaults look under `~/dev/memo-agent/state/`. For another local installation, set `SILENT_DICTATION_WHISTLE_PYTHON` and `SILENT_DICTATION_WHISTLE_WEIGHTS` when launching.
+Spoken takes are transcribed only so you can check their labels; recording never waits for it. The app uses a local Memo Agent Whistle install when one is present (Python runtime and `whistle.cact` weights under `~/dev/memo-agent/state/`, or `SILENT_DICTATION_WHISTLE_PYTHON` and `SILENT_DICTATION_WHISTLE_WEIGHTS`). Otherwise it uses Apple's speech recognizer, on device when supported, after you allow Speech Recognition.
+
+## Offline accuracy check
+
+Estimate accuracy from the takes you have already recorded, without a new evaluation round:
 
 ```sh
-swift test -c release
+"dist/Silent Dictation.app/Contents/MacOS/SilentDictation" --cross-validate
+```
+
+Each phrase pair is held out in turn and its silent take is scored by both models trained on the rest; each training control is held out the same way and counts as correct when rejected. Evaluation takes are scored by a model trained on all training takes. Add `--sweep` to rank 54 classifier settings, or pass a dataset folder after `--cross-validate`.
+
+Takes are cropped to the span with clear motion before matching, so a slow start or stop no longer stretches the phrase. Models trained before this change keep their original features and are retrained automatically on launch.
+
+## Tests
+
+```sh
+./scripts/test.sh
 ```
