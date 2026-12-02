@@ -404,7 +404,7 @@ struct WorkspaceView: View {
                     ForEach(session.detections) { detection in
                         HStack {
                             Text(detection.title)
-                                .foregroundStyle(detection.outcome == .ignored || detection.outcome == .guessed ? Color.secondary : Color.primary)
+                                .foregroundStyle([.ignored, .guessed, .blocked].contains(detection.outcome) ? Color.secondary : Color.primary)
                             Spacer()
                             Text(detection.detail).font(.caption).foregroundStyle(.secondary)
                             Text(detection.date, style: .time).font(.caption).foregroundStyle(.secondary).monospacedDigit()

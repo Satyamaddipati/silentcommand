@@ -172,6 +172,20 @@ struct PrototypeTests {
         #expect(run(still(seconds: 1, from: 100, last: 0) + long + still(seconds: 2, from: 112, last: 0)).isEmpty)
     }
 
+    @Test func detectorIgnoresBriefJoltsAndDropsBurstsWithGaps() {
+        func run(_ samples: [MotionSample]) -> Int {
+            var detector = ActivityDetector()
+            return samples.compactMap { detector.push($0) }.count
+        }
+        // A 0.1 s jolt (cough, bump) is shorter than any phrase.
+        let jolt = motion(0, duration: 0.1, amplitude: 0.3)
+        #expect(run(still(seconds: 2, from: 98, last: 0) + jolt.dropFirst() + still(seconds: 2, from: 100.12, last: 0)) == 0)
+        // A phrase interrupted by a 0.4 s dropout is discarded instead of misclassified.
+        let phrase = motion(0, duration: 1.3)
+        let cut = phrase.enumerated().filter { !(30..<50).contains($0.offset) }.map(\.element)
+        #expect(run(still(seconds: 2, from: 98, last: 0) + cut.dropFirst() + still(seconds: 2, from: 101.32, last: 0)) == 0)
+    }
+
     private func motion(_ channel: Int?, duration: Double, warp: Double = 1, amplitude: Double = 0.07) -> [MotionSample] {
         let steps = Int(duration * 50)
         return (0...steps).map { index in

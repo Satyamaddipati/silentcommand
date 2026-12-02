@@ -4,6 +4,8 @@ A standalone macOS 14+ prototype for recognizing a small vocabulary from AirPods
 
 ## Run
 
+Requires macOS 14+ and the Swift toolchain (Xcode or the Command Line Tools). Run the commands from the repository root. The build ad-hoc signs the app unless `SILENT_DICTATION_SIGNING_IDENTITY` names a certificate; building prints a few compiler warnings that do not affect the app.
+
 ```sh
 ./scripts/build.sh
 open "dist/Silent Dictation.app"
@@ -31,6 +33,8 @@ After training, open the **Listen** tab or press **Control-Option-Space** from a
 
 - **Type into the active app** sends the phrase and a trailing space as keystrokes. macOS requires Accessibility access (System Settings → Privacy & Security → Accessibility). Until you allow it, phrases are copied to the clipboard instead. A rebuilt app that is only ad-hoc signed may need that permission granted again.
 - **Copy to clipboard**, or **Only show it** for testing.
+
+Choose the output on the Listen tab or from the menu bar item. The menu bar item also starts and stops listening, shows the last detection and AirPods status, opens the window, and quits. The Listen tab keeps the last 30 detections and shows a live motion level. Data lives in `~/Library/Application Support/Silent Dictation/`, which is also where `--cross-validate` reads when you pass no folder.
 
 Only confident matches are sent. A close call appears as a best guess in the overlay and the Listen history and is never sent. Head movement and idle motion are rejected by the controls you recorded. Recording and training are paused while listening. It recognizes only the phrases you trained, not free-form speech.
 

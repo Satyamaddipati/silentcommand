@@ -11,7 +11,7 @@ struct ActivityDetector {
     var preRoll = 0.4
     /// Stillness that ends a burst.
     var quietTime = 0.45
-    var minimumDuration = 0.45
+    var minimumDuration = 0.35
     var maximumDuration = 6.0
     var cooldown = 0.6
 
@@ -22,6 +22,8 @@ struct ActivityDetector {
     private var active = false
     private var armed = true
     private var lastActive = 0.0
+    private var activeStart = 0.0
+    private var rising = 0
     private var ignoreUntil = 0.0
 
     init() {}
@@ -37,11 +39,13 @@ struct ActivityDetector {
         smoothed = 0
         active = false
         armed = true
+        rising = 0
     }
 
     /// Feeds one sample and returns a finished burst, including a little lead-in, when one ends.
     mutating func push(_ sample: MotionSample) -> [MotionSample]? {
-        if let last = recent.last ?? segment.last, sample.timestamp - last.timestamp > 1 { reset() }
+        // A gap the classifier would reject anyway: drop the partial burst and start fresh.
+        if let last = segment.last ?? recent.last, sample.timestamp - last.timestamp > 0.25 { reset() }
         let values = sample.values
         let reference = baseline ?? values
         var energy = 0.0
@@ -57,8 +61,12 @@ struct ActivityDetector {
             recent.append(sample)
             while let first = recent.first, sample.timestamp - first.timestamp > preRoll { recent.removeFirst() }
             if !armed, smoothed < stopThreshold, sample.timestamp >= ignoreUntil { armed = true }
-            if armed, smoothed > startThreshold, sample.timestamp >= ignoreUntil {
+            rising = smoothed > startThreshold ? rising + 1 : 0
+            // Require several consecutive samples above the threshold so a single jolt is not a phrase.
+            if armed, rising >= 3, sample.timestamp >= ignoreUntil {
                 active = true
+                rising = 0
+                activeStart = sample.timestamp
                 segment = recent
                 recent = []
                 lastActive = sample.timestamp
@@ -77,8 +85,9 @@ struct ActivityDetector {
         armed = false
         segment = []
         ignoreUntil = sample.timestamp + cooldown
-        // Very long or very short movement is not a phrase.
-        return finished && duration >= minimumDuration ? burst : nil
+        // Very long or very short movement is not a phrase. Judge the length of the motion itself,
+        // not the pre-roll and trailing stillness that surround it.
+        return finished && lastActive - activeStart >= minimumDuration ? burst : nil
     }
 }
 
@@ -95,7 +104,7 @@ enum ListenOutput: String, CaseIterable, Identifiable {
 }
 
 struct Detection: Identifiable {
-    enum Outcome { case sent, copied, shown, guessed, ignored }
+    enum Outcome { case sent, copied, shown, guessed, ignored, blocked }
     let id = UUID()
     let date = Date()
     let prediction: Prediction
@@ -116,6 +125,7 @@ struct Detection: Identifiable {
         case .shown: return "Shown only"
         case .guessed: return "Not sent · not confident enough"
         case .ignored: return "Ignored"
+        case .blocked: return "Not typed · this app or a password field has focus"
         }
     }
 }
@@ -136,9 +146,13 @@ enum TextOutput {
     @discardableResult
     static func type(_ text: String) -> Bool {
         guard canType, let source = CGEventSource(stateID: .hidSystemState) else { return false }
-        let units = Array(text.utf16)
-        for start in stride(from: 0, to: units.count, by: 16) {
-            let chunk = Array(units[start..<min(units.count, start + 16)])
+        var chunks: [[UInt16]] = [[]]
+        for character in text {
+            let units = Array(String(character).utf16)
+            if chunks[chunks.count - 1].count + units.count > 16 { chunks.append([]) }
+            chunks[chunks.count - 1] += units
+        }
+        for chunk in chunks where !chunk.isEmpty {
             for keyDown in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: keyDown) else { return false }
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
@@ -170,14 +184,24 @@ final class HUD {
                            display: true)
         }
         label.frame = NSRect(x: 0, y: (size.height - label.frame.height) / 2, width: size.width, height: label.frame.height)
+        // Interrupts any fade-out still running from the previous phrase.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         generation += 1
         let current = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.7))
             guard let self, self.generation == current else { return }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; self.panel?.animator().alphaValue = 0 },
-                                                 completionHandler: { if self.generation == current { self.panel?.orderOut(nil) } })
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.3
+                self.panel?.animator().alphaValue = 0
+            }, completionHandler: {
+                Task { @MainActor in if self.generation == current { self.panel?.orderOut(nil) } }
+            })
         }
     }
 
@@ -206,17 +230,22 @@ final class HUD {
 /// A system-wide shortcut that needs no extra permission.
 final class GlobalHotKey {
     nonisolated(unsafe) private static var action: (() -> Void)?
+    nonisolated(unsafe) private static var handlerInstalled = false
     private var reference: EventHotKeyRef?
+    private(set) var registered = false
 
     init(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
         Self.action = action
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            GlobalHotKey.action?()
-            return noErr
-        }, 1, &spec, nil, nil)
-        RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x5344_4B59, id: 1),
-                            GetApplicationEventTarget(), 0, &reference)
+        if !Self.handlerInstalled {
+            Self.handlerInstalled = InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                GlobalHotKey.action?()
+                return noErr
+            }, 1, &spec, nil, nil) == noErr
+        }
+        registered = Self.handlerInstalled && RegisterEventHotKey(
+            UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x5344_4B59, id: 1),
+            GetApplicationEventTarget(), 0, &reference) == noErr
     }
 
     deinit { if let reference { UnregisterEventHotKey(reference) } }

@@ -94,6 +94,7 @@ final class Session: ObservableObject {
     private var autoStop: Timer?
     private var runtime: (any Transcriber)?
     private var detector = ActivityDetector()
+    private var transcriptionChain: Task<Void, Never>?
     private var hotKey: GlobalHotKey?
 
     init(store: DatasetStore = DatasetStore()) {
@@ -128,6 +129,9 @@ final class Session: ObservableObject {
             // Control-Option-Space toggles listening from any app.
             hotKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey | optionKey) { [weak self] in
                 Task { @MainActor in self?.toggleListening() }
+            }
+            if hotKey?.registered == false {
+                message = "Control-Option-Space is already used by another app. Use the menu bar item or the Listen tab instead."
             }
         }
         feed.start()
@@ -173,7 +177,9 @@ final class Session: ObservableObject {
             } else {
                 switch outputMode {
                 case .type:
-                    if TextOutput.type(prediction.text + " ") { outcome = .sent }
+                    // Never type into this app's own window or a password field.
+                    if NSApp.isActive || IsSecureEventInputEnabled() { outcome = .blocked }
+                    else if TextOutput.type(prediction.text + " ") { outcome = .sent }
                     else { TextOutput.copy(prediction.text); outcome = .copied }
                 case .clipboard:
                     TextOutput.copy(prediction.text)
@@ -186,7 +192,9 @@ final class Session: ObservableObject {
         let detection = Detection(prediction: prediction, outcome: outcome)
         detections.insert(detection, at: 0)
         if detections.count > 30 { detections.removeLast(detections.count - 30) }
-        if outcome != .ignored { HUD.shared.show(detection.title, confident: outcome != .guessed) }
+        if outcome != .ignored {
+            HUD.shared.show(detection.title, confident: outcome != .guessed && outcome != .blocked)
+        }
     }
 
     func displayMotion() -> [MotionSample] { feed.displaySamples() }
@@ -468,7 +476,10 @@ final class Session: ObservableObject {
         guard let runtime, !transcribing.contains(id) else { return }
         transcribing.insert(id)
         let audio = store.audioURL(id)
-        Task {
+        // One transcription at a time: the speech recognizer times out under parallel load.
+        let previous = transcriptionChain
+        transcriptionChain = Task {
+            await previous?.value
             defer { transcribing.remove(id) }
             let result = await Task.detached(priority: .userInitiated) {
                 Result { try runtime.transcribe(audio) }
